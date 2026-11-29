@@ -18,6 +18,13 @@ PaulKoiPlayer 为 VRChat 世界内的 YamaPlayer、iwaSync3 和 VizVid 提供哔
 
 从源码打包可执行 `python tools/package-unity.py <输出目录>`。其他播放器、Quest 适配和历史版本见 [GitHub Releases](https://github.com/sodakitten/PaulKoiPlayer-vrc-bilibili-danmaku/releases)。
 
+### iwaSync3 和 VizVid 桌面版
+
+安装对应播放器后，将弹幕 ZIP 解压到 Unity 工程根目录。选中场景里的播放器，点击 `Tools > PaulKoiPlayer > Install Danmaku`，再选 `iwaSync3` 或 `VizVid`。已经安装过的工程可覆盖原路径的源码并保留 `.meta`。构建时自动将 Blueprint ID 加到预填的播放地址，后端 v1.3 可按世界统计。
+
+- **iwaSync3 3.8.0** · [播放器](https://hoshinolabs.booth.pm/items/2666275) · [弹幕插件 ZIP](https://github.com/sodakitten/PaulKoiPlayer-vrc-bilibili-danmaku/releases/download/desktop-adapters-20261129/PaulKoiPlayer-iwaSync3.zip)
+- **VizVid 1.7.5** · [播放器](https://github.com/JLChnToZ/VVMW/releases/tag/1.7.5) · [弹幕插件 ZIP](https://github.com/sodakitten/PaulKoiPlayer-vrc-bilibili-danmaku/releases/download/desktop-adapters-20261129/PaulKoiPlayer-VizVid.zip)
+
 ## 解析服务与世界 ID
 
 默认使用 [PaulKoiPlayer 公共服务](https://danmaku.paulkoishi.com/)，自托管参见 [Docker 部署说明](server/README.Docker.md)。构建世界时，插件读取场景的 VRChat Blueprint ID，写入播放器 URL 前缀及 YamaPlayer 桌面端的 VCRID 地址。没有世界 ID 的请求照常播放。玩家手动粘贴的完整播放地址保留原参数。
@@ -141,6 +148,7 @@ CycleDisplayAreaMode
 - `Runtime/`、`Editor/`：YamaPlayer PC / 桌面端 Unity / UdonSharp 弹幕组件。
 - `IwaBiliDanmakuV3/`：iwaSync3 专用适配线。
 - `VizVidBiliDanmakuV3/`：VizVid 专用适配线。
+- `Adapters/Editor/`：iwaSync3 和 VizVid 共用的安装和构建逻辑。
 - `YamaBiliDanmakuTabletV3/`：YamaPlayer Android / Quest 可拾取平板专用适配线。
 - [`server/`](server/README.md)：视频解析与弹幕代理服务，提供 Docker 部署。
 - [`docs/DEVELOPMENT_NOTES.md`](docs/DEVELOPMENT_NOTES.md)：组件试错、错误修复与演进记录。

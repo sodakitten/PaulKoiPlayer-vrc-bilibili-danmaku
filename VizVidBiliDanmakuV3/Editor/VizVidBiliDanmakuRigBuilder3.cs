@@ -1,3 +1,4 @@
+using PaulKoiPlayer.AdapterEditor;
 using TMPro;
 using UdonSharp;
 using UdonSharpEditor;
@@ -8,6 +9,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.Events;
 using UnityEngine.UI;
 using VRC.SDK3.Components;
+using VRC.SDKBase;
 using VRC.Udon;
 using JLChnToZ.VRC.VVMW;
 
@@ -42,38 +44,51 @@ namespace VizVidBiliDanmakuV3.Editor
     private const float DefaultUnderlayDilate = 0.16f;
     private const float DefaultUnderlaySoftness = 0.03f;
 
-    [MenuItem("PaulKoiPlayer/VizVid/Create Bili Danmaku Module", false, 2000)]
+    [MenuItem("Tools/PaulKoiPlayer/Install Danmaku/VizVid")]
     public static void CreateRig()
     {
-      Core core = FindTargetCore();
-      if (core == null)
+      GameObject selected = Selection.activeGameObject;
+      if (!PaulKoiAdapterInstallation.CanInstall(selected))
       {
-        EditorUtility.DisplayDialog("VizVid Bili Danmaku", "Select a VizVid object, or an object under VizVid that contains a Core.", "OK");
+        EditorUtility.DisplayDialog("PaulKoiPlayer", "Select a VizVid scene object in Edit Mode.", "OK");
         return;
       }
 
-      Transform parent = ResolveRigParent(core);
-      GameObject root = BuildRig(core, parent);
-      if (root == null) return;
-      Undo.RegisterCreatedObjectUndo(root, "Create Bili Danmaku Module");
+      VizVidBiliDanmakuModule3 selectedModule = selected.GetComponentInParent<VizVidBiliDanmakuModule3>(true);
+      if (selectedModule != null)
+      {
+        PaulKoiAdapterInstallation.Select(selectedModule.gameObject);
+        return;
+      }
 
-      Selection.activeObject = root;
-      EditorGUIUtility.PingObject(root);
+      Core core = FindTargetCore();
+      if (core == null)
+      {
+        EditorUtility.DisplayDialog("PaulKoiPlayer", "Select a single VizVid player, or a display in a scene with one VizVid player.", "OK");
+        return;
+      }
+
+      Transform parent = ResolveRigParent(core) ?? core.transform;
+      foreach (Transform child in parent)
+      {
+        VizVidBiliDanmakuModule3 existing = child.GetComponent<VizVidBiliDanmakuModule3>();
+        if (existing != null && existing.GetProgramVariable("_core") == (object)core)
+        {
+          PaulKoiAdapterInstallation.Select(child.gameObject);
+          return;
+        }
+      }
+
+      PaulKoiAdapterInstallation.Install(() => BuildRig(core, parent), typeof(VizVidBiliDanmakuModule3), typeof(VizVidBiliUrlPrefixHelper3));
     }
 
-    [MenuItem("GameObject/VizVid/Bili Danmaku Module", false, 41)]
-    public static void CreateRigFromGameObjectMenu()
+    [MenuItem("Tools/PaulKoiPlayer/Install Danmaku/VizVid", true)]
+    private static bool ValidateInstall()
     {
-      CreateRig();
+      return PaulKoiAdapterInstallation.CanInstall(Selection.activeGameObject);
     }
 
-    [MenuItem("GameObject/VizVid/Bili Danmaku Module", true)]
-    public static bool ValidateCreateRigFromGameObjectMenu()
-    {
-      return FindTargetCore() != null;
-    }
-
-    [MenuItem("PaulKoiPlayer/VizVid/Save Selected Bili Danmaku Module As Prefab", false, 2001)]
+    [MenuItem("Tools/PaulKoiPlayer/Advanced/VizVid/Save Selected Bili Danmaku Module As Prefab", false, 2001)]
     public static void SaveSelectedAsPrefab()
     {
       GameObject selected = Selection.activeGameObject;
@@ -104,12 +119,13 @@ namespace VizVidBiliDanmakuV3.Editor
       EditorGUIUtility.PingObject(prefab);
     }
 
-    [MenuItem("PaulKoiPlayer/VizVid/Create Package Prefab Asset", false, 2002)]
+    [MenuItem("Tools/PaulKoiPlayer/Advanced/VizVid/Create Package Prefab Asset", false, 2002)]
     public static void CreatePrefabAsset()
     {
       string path = DefaultPrefabPath;
       EnsureDirectoryForAsset(path);
 
+      PaulKoiAdapterInstallation.PreparePrograms(typeof(VizVidBiliDanmakuModule3), typeof(VizVidBiliUrlPrefixHelper3));
       GameObject temp = BuildRig(null, null);
       if (temp == null) return;
       try
@@ -205,28 +221,7 @@ namespace VizVidBiliDanmakuV3.Editor
       TextMeshProUGUI urlPrefixToggleButtonLabel;
       CreateOrFindControlsCanvas(root, out displayAreaButton, out displayAreaButtonLabel, out danmakuToggleButton, out danmakuToggleButtonLabel, out urlPrefixToggleButton, out urlPrefixToggleButtonLabel);
 
-      System.Type moduleType = FindType("VizVidBiliDanmakuV3.VizVidBiliDanmakuModule3");
-      if (moduleType == null)
-      {
-        EditorUtility.DisplayDialog(
-          "VizVid Bili Danmaku",
-          "VizVidBiliDanmakuModule3 type was not found. Make sure the Runtime script has compiled successfully, then reimport this package or restart Unity.",
-          "OK");
-        UnityEngine.Object.DestroyImmediate(root);
-        return null;
-      }
-
-      EnsureUdonSharpProgramAsset(moduleType);
-      Component module = AddUdonSharpComponentForType(root, moduleType);
-      if (module == null)
-      {
-        EditorUtility.DisplayDialog(
-          "VizVid Bili Danmaku",
-          "Failed to add UdonSharp component. Try creating a U# Program Asset manually from Assets/VizVidBiliDanmakuV3/Runtime/VizVidBiliDanmakuModule3.cs, then run this menu again.",
-          "OK");
-        UnityEngine.Object.DestroyImmediate(root);
-        return null;
-      }
+      Component module = root.AddUdonSharpComponent<VizVidBiliDanmakuModule3>();
 
       WireModule(module, core, laneRoot, status, displayAreaButtonLabel, danmakuToggleButtonLabel, displayAreaButton, danmakuToggleButton, pool);
       CreateUrlPrefixHelper(root, core, urlPrefixToggleButton, urlPrefixToggleButtonLabel);
@@ -236,27 +231,18 @@ namespace VizVidBiliDanmakuV3.Editor
 
     private static void CreateUrlPrefixHelper(GameObject root, Core core, Button urlPrefixToggleButton, TextMeshProUGUI urlPrefixToggleButtonLabel)
     {
-      System.Type helperType = FindType("VizVidBiliDanmakuV3.VizVidBiliUrlPrefixHelper3");
-      if (helperType == null)
+      var helper = root.GetComponentInChildren<VizVidBiliUrlPrefixHelper3>(true);
+      bool created = helper == null;
+      if (created)
       {
-        Debug.LogWarning("VizVid Bili Danmaku: VizVidBiliUrlPrefixHelper3 type was not found. URL prefix helper was not created.");
-        return;
-      }
-
-      EnsureUdonSharpProgramAsset(helperType);
-
-      GameObject helperObject = new GameObject("Bili URL Prefix Helper (VizVid)");
-      helperObject.transform.SetParent(root.transform, false);
-
-      Component helper = AddUdonSharpComponentForType(helperObject, helperType);
-      if (helper == null)
-      {
-        Debug.LogWarning("VizVid Bili Danmaku: failed to add Bili URL Prefix Helper.");
-        UnityEngine.Object.DestroyImmediate(helperObject);
-        return;
+        GameObject helperObject = new GameObject("Bili URL Prefix Helper (VizVid)");
+        Undo.RegisterCreatedObjectUndo(helperObject, "Create Bili URL Prefix Helper");
+        helperObject.transform.SetParent(root.transform, false);
+        helper = helperObject.AddUdonSharpComponent<VizVidBiliUrlPrefixHelper3>();
       }
 
       WireUrlPrefixHelper(helper, core, urlPrefixToggleButton, urlPrefixToggleButtonLabel);
+      if (created) InitializeNewUrlPrefixHelper(helper);
     }
 
     private static void CreateOrFindControlsCanvas(GameObject root, out Button displayAreaButton, out TextMeshProUGUI displayAreaButtonLabel, out Button danmakuToggleButton, out TextMeshProUGUI danmakuToggleButtonLabel, out Button urlPrefixToggleButton, out TextMeshProUGUI urlPrefixToggleButtonLabel)
@@ -489,19 +475,7 @@ namespace VizVidBiliDanmakuV3.Editor
 
     private static Core FindTargetCore()
     {
-      GameObject selected = Selection.activeGameObject;
-      if (selected != null)
-      {
-        Transform current = selected.transform;
-        while (current != null)
-        {
-          Core core = current.GetComponentInChildren<Core>(true);
-          if (core != null) return core;
-          current = current.parent;
-        }
-      }
-
-      return UnityEngine.Object.FindFirstObjectByType<Core>(FindObjectsInactive.Include);
+      return PaulKoiAdapterInstallation.FindPlayer<Core>(Selection.activeGameObject);
     }
 
     private static Transform ResolveRigParent(Core core)
@@ -542,75 +516,6 @@ namespace VizVidBiliDanmakuV3.Editor
     }
 
 
-    private static Component AddUdonSharpComponentForType(GameObject gameObject, System.Type moduleType)
-    {
-      if (gameObject == null || moduleType == null) return null;
-
-      // UdonSharp 1.x expects U# behaviours to be added through its editor helper so the
-      // generated Udon C# Program Asset is associated with the C# proxy script. Calling
-      // GameObject.AddComponent(type) can leave the behaviour without a valid program asset.
-      Component added = TryInvokeUdonSharpAddComponent(gameObject, moduleType);
-      if (added != null) return added;
-
-      // Fallback for environments where the helper method name changes. This may still need
-      // manual U# Program Asset repair, but keeps the object creation path usable.
-      try
-      {
-        return gameObject.AddComponent(moduleType);
-      }
-      catch (System.Exception exception)
-      {
-        Debug.LogError("VizVid Bili Danmaku: AddComponent failed: " + exception);
-        return null;
-      }
-    }
-
-    private static Component TryInvokeUdonSharpAddComponent(GameObject gameObject, System.Type moduleType)
-    {
-      System.Reflection.Assembly[] assemblies = System.AppDomain.CurrentDomain.GetAssemblies();
-      for (int a = 0; a < assemblies.Length; a++)
-      {
-        System.Type[] types;
-        try { types = assemblies[a].GetTypes(); }
-        catch { continue; }
-
-        for (int t = 0; t < types.Length; t++)
-        {
-          System.Type type = types[t];
-          if (type == null || (type.Namespace != "UdonSharpEditor" && (type.FullName == null || !type.FullName.StartsWith("UdonSharpEditor.")))) continue;
-
-          System.Reflection.MethodInfo[] methods = type.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-          for (int m = 0; m < methods.Length; m++)
-          {
-            System.Reflection.MethodInfo method = methods[m];
-            if (method.Name != "AddUdonSharpComponent" && method.Name != "AddComponent") continue;
-
-            System.Reflection.ParameterInfo[] parameters = method.GetParameters();
-            if (parameters.Length != 2) continue;
-            if (!typeof(GameObject).IsAssignableFrom(parameters[0].ParameterType)) continue;
-            if (!typeof(System.Type).IsAssignableFrom(parameters[1].ParameterType)) continue;
-
-            try
-            {
-              object result = method.Invoke(null, new object[] { gameObject, moduleType });
-              Component component = result as Component;
-              if (component != null)
-              {
-                Debug.Log("VizVid Bili Danmaku: Added UdonSharp component via " + type.FullName + "." + method.Name);
-                return component;
-              }
-            }
-            catch (System.Exception exception)
-            {
-              Debug.LogWarning("VizVid Bili Danmaku: UdonSharp add helper failed: " + exception.Message);
-            }
-          }
-        }
-      }
-
-      return null;
-    }
-
     private static void EnsureDirectoryForAsset(string assetPath)
     {
       string directory = System.IO.Path.GetDirectoryName(assetPath);
@@ -629,9 +534,10 @@ namespace VizVidBiliDanmakuV3.Editor
       }
     }
 
-    [MenuItem("PaulKoiPlayer/VizVid/Wire Selected Bili Danmaku Module", false, 2003)]
+    [MenuItem("Tools/PaulKoiPlayer/Advanced/VizVid/Wire Selected Bili Danmaku Module", false, 2003)]
     public static void WireSelectedModule()
     {
+      if (!PaulKoiAdapterInstallation.CanInstall(Selection.activeGameObject)) return;
       GameObject selected = Selection.activeGameObject;
       if (selected == null)
       {
@@ -646,6 +552,7 @@ namespace VizVidBiliDanmakuV3.Editor
         return;
       }
 
+      PaulKoiAdapterInstallation.PreparePrograms(typeof(VizVidBiliDanmakuModule3), typeof(VizVidBiliUrlPrefixHelper3));
       Core core = FindTargetCore();
       RectTransform laneRoot = selected.transform.Find("Danmaku Lanes") as RectTransform;
       TextMeshProUGUI status = null;
@@ -661,14 +568,12 @@ namespace VizVidBiliDanmakuV3.Editor
       CreateOrFindControlsCanvas(selected, out displayAreaButton, out displayAreaButtonLabel, out danmakuToggleButton, out danmakuToggleButtonLabel, out urlPrefixToggleButton, out urlPrefixToggleButtonLabel);
       TextMeshProUGUI[] pool = selected.GetComponentsInChildren<TextMeshProUGUI>(true);
       WireModule(module, core, laneRoot, status, displayAreaButtonLabel, danmakuToggleButtonLabel, displayAreaButton, danmakuToggleButton, pool);
-      System.Type helperType = FindType("VizVidBiliDanmakuV3.VizVidBiliUrlPrefixHelper3");
-      Component helper = helperType == null ? null : selected.GetComponentInChildren(helperType, true);
-      if (helper != null) WireUrlPrefixHelper(helper, core, urlPrefixToggleButton, urlPrefixToggleButtonLabel);
+      CreateUrlPrefixHelper(selected, core, urlPrefixToggleButton, urlPrefixToggleButtonLabel);
       ApplyVisualStyleFromModule(module, pool);
       EditorUtility.DisplayDialog("VizVid Bili Danmaku", "References wired.", "OK");
     }
 
-    [MenuItem("PaulKoiPlayer/VizVid/Apply Selected Bili Danmaku Visual Style", false, 2005)]
+    [MenuItem("Tools/PaulKoiPlayer/Advanced/VizVid/Apply Selected Bili Danmaku Visual Style", false, 2005)]
     public static void ApplySelectedVisualStyle()
     {
       GameObject selected = Selection.activeGameObject;
@@ -689,7 +594,7 @@ namespace VizVidBiliDanmakuV3.Editor
       EditorUtility.DisplayDialog("VizVid Bili Danmaku", "Visual style applied.", "OK");
     }
 
-    [MenuItem("PaulKoiPlayer/VizVid/Wire Selected Bili URL Prefix Helper", false, 2004)]
+    [MenuItem("Tools/PaulKoiPlayer/Advanced/VizVid/Wire Selected Bili URL Prefix Helper", false, 2004)]
     public static void WireSelectedUrlPrefixHelper()
     {
       GameObject selected = Selection.activeGameObject;
@@ -722,6 +627,16 @@ namespace VizVidBiliDanmakuV3.Editor
       EditorUtility.DisplayDialog("VizVid Bili Danmaku", "URL prefix helper references wired.", "OK");
     }
 
+    private static void InitializeNewUrlPrefixHelper(VizVidBiliUrlPrefixHelper3 helper)
+    {
+      helper.SetProgramVariable("_urlPrefix", new VRCUrl(DefaultUrlPrefix));
+      helper.SetProgramVariable("_enableUrlPrefixOnInput", true);
+      helper.SetProgramVariable("_keepPrefixWhenEmpty", false);
+      helper.SetProgramVariable("_refreshSeconds", 3f);
+      helper.SetProgramVariable("_inputWatchSeconds", 0.25f);
+      EditorUtility.SetDirty(helper);
+    }
+
     private static void WireUrlPrefixHelper(Component helper, Core core, Button urlPrefixToggleButton, TextMeshProUGUI urlPrefixToggleButtonLabel)
     {
       if (helper == null) return;
@@ -733,18 +648,11 @@ namespace VizVidBiliDanmakuV3.Editor
       if (coreProperty != null && core != null) coreProperty.objectReferenceValue = core;
 
       SerializedProperty addressProperty = serialized.FindProperty("_addressUrlInputField");
-      if (addressProperty != null) addressProperty.objectReferenceValue = addressInput;
+      if (addressProperty?.objectReferenceValue is VRCUrlInputField existingInput) addressInput = existingInput;
+      else if (addressProperty != null && addressInput != null) addressProperty.objectReferenceValue = addressInput;
 
       SerializedProperty labelProperty = serialized.FindProperty("_urlPrefixToggleButtonLabel");
       if (labelProperty != null) labelProperty.objectReferenceValue = urlPrefixToggleButtonLabel;
-
-      SerializedProperty prefixProperty = serialized.FindProperty("_urlPrefix");
-      SetVRCUrl(prefixProperty, DefaultUrlPrefix);
-
-      SetBool(serialized, "_enableUrlPrefixOnInput", true);
-      SetBool(serialized, "_keepPrefixWhenEmpty", false);
-      SetFloat(serialized, "_refreshSeconds", 3f);
-      SetFloat(serialized, "_inputWatchSeconds", 0.25f);
 
       serialized.ApplyModifiedPropertiesWithoutUndo();
 
@@ -764,12 +672,13 @@ namespace VizVidBiliDanmakuV3.Editor
       }
 
       EventTrigger trigger = inputField.GetComponent<EventTrigger>();
-      if (trigger == null) trigger = inputField.gameObject.AddComponent<EventTrigger>();
+      if (trigger == null) trigger = Undo.AddComponent<EventTrigger>(inputField.gameObject);
+      Undo.RecordObject(trigger, "Wire PaulKoiPlayer URL input");
       if (trigger.triggers == null) trigger.triggers = new System.Collections.Generic.List<EventTrigger.Entry>();
 
       AddPrefixInputEventTrigger(trigger, EventTriggerType.Select, behaviour, eventName);
       AddPrefixInputEventTrigger(trigger, EventTriggerType.PointerClick, behaviour, eventName);
-      EditorUtility.SetDirty(trigger);
+      PrefabUtility.RecordPrefabInstancePropertyModifications(trigger);
     }
 
     private static void AddPrefixInputEventTrigger(EventTrigger trigger, EventTriggerType eventType, UdonSharpBehaviour behaviour, string eventName)
@@ -799,10 +708,13 @@ namespace VizVidBiliDanmakuV3.Editor
     {
       if (core == null) return null;
 
+      VRCUrlInputField input = PaulKoiAdapterInstallation.FindBoundUrlInput<UIHandler>(core, "urlInput", "altUrlInput");
+      if (input != null) return input;
+
       Transform root = FindVizVidRoot(core.transform);
       if (root == null) root = core.transform;
 
-      VRCUrlInputField input = FindInputAtPath(root, "Canvas (1)/Panel/Address");
+      input = FindInputAtPath(root, "Canvas (1)/Panel/Address");
       if (input != null) return input;
 
       input = FindInputAtPath(root, "Canvas (1)/Address");
@@ -1119,158 +1031,12 @@ namespace VizVidBiliDanmakuV3.Editor
       return property != null ? property.boolValue : fallback;
     }
 
-    private static void SetVRCUrl(SerializedProperty property, string url)
-    {
-      if (property == null) return;
-
-      SerializedProperty stringProperty = property.FindPropertyRelative("url");
-      if (stringProperty == null) stringProperty = property.FindPropertyRelative("m_url");
-      if (stringProperty == null) stringProperty = property.FindPropertyRelative("_url");
-      if (stringProperty == null) stringProperty = property.FindPropertyRelative("Url");
-
-      if (stringProperty != null && stringProperty.propertyType == SerializedPropertyType.String)
-      {
-        stringProperty.stringValue = url;
-      }
-      else
-      {
-        Debug.LogWarning("VizVid Bili Danmaku: could not set VRCUrl serialized value for " + property.propertyPath + ". Set Url Prefix manually in Inspector.");
-      }
-    }
-
     private static bool HasDanmakuModule(GameObject gameObject)
     {
       if (gameObject == null) return false;
       System.Type moduleType = FindType("VizVidBiliDanmakuV3.VizVidBiliDanmakuModule3");
       if (moduleType != null) return gameObject.GetComponent(moduleType) != null;
       return gameObject.GetComponent("VizVidBiliDanmakuModule3") != null;
-    }
-
-    [MenuItem("PaulKoiPlayer/VizVid/Fix Bili Danmaku U# Program Asset", false, 2006)]
-    public static void FixProgramAssetMenu()
-    {
-      System.Type moduleType = FindType("VizVidBiliDanmakuV3.VizVidBiliDanmakuModule3");
-      if (moduleType == null)
-      {
-        EditorUtility.DisplayDialog("VizVid Bili Danmaku", "Runtime type not found. Run Assets > Reimport All first and check Console for C# compile errors.", "OK");
-        return;
-      }
-
-      UnityEngine.Object asset = EnsureUdonSharpProgramAsset(moduleType);
-      System.Type helperType = FindType("VizVidBiliDanmakuV3.VizVidBiliUrlPrefixHelper3");
-      UnityEngine.Object helperAsset = helperType == null ? null : EnsureUdonSharpProgramAsset(helperType);
-      if (asset == null || helperAsset == null)
-      {
-        EditorUtility.DisplayDialog("VizVid Bili Danmaku", "Failed to create U# Program Asset.", "OK");
-        return;
-      }
-
-      Selection.activeObject = asset;
-      EditorGUIUtility.PingObject(asset);
-      EditorUtility.DisplayDialog("VizVid Bili Danmaku", "U# Program Assets are ready. Now run UdonSharp > Compile All UdonSharp Programs, then create the module again.", "OK");
-    }
-
-    private static UnityEngine.Object EnsureUdonSharpProgramAsset(System.Type moduleType)
-    {
-      MonoScript script = FindRuntimeScript(moduleType.Name + ".cs");
-      if (script == null)
-      {
-        Debug.LogError("VizVid Bili Danmaku: cannot find " + moduleType.Name + ".cs MonoScript.");
-        return null;
-      }
-
-      UnityEngine.Object existing = FindExistingProgramAsset(script);
-      if (existing != null) return existing;
-
-      System.Type programAssetType = FindType("UdonSharp.UdonSharpProgramAsset");
-      if (programAssetType == null)
-      {
-        Debug.LogError("VizVid Bili Danmaku: cannot find UdonSharp.UdonSharpProgramAsset type.");
-        return null;
-      }
-
-      string basePath = "Assets/VizVidBiliDanmakuV3/Runtime/" + moduleType.Name + ".asset";
-      EnsureDirectoryForAsset(basePath);
-      string path = AssetDatabase.GenerateUniqueAssetPath(basePath);
-
-      ScriptableObject asset = ScriptableObject.CreateInstance(programAssetType);
-      if (asset == null)
-      {
-        Debug.LogError("VizVid Bili Danmaku: failed to create UdonSharpProgramAsset instance.");
-        return null;
-      }
-
-      SerializedObject serialized = new SerializedObject(asset);
-      SerializedProperty source = serialized.FindProperty("sourceCsScript");
-      if (source == null)
-      {
-        Debug.LogError("VizVid Bili Danmaku: UdonSharpProgramAsset has no sourceCsScript property in this SDK version.");
-        UnityEngine.Object.DestroyImmediate(asset);
-        return null;
-      }
-
-      source.objectReferenceValue = script;
-      serialized.ApplyModifiedPropertiesWithoutUndo();
-
-      AssetDatabase.CreateAsset(asset, path);
-      EditorUtility.SetDirty(asset);
-      AssetDatabase.SaveAssets();
-      AssetDatabase.Refresh();
-
-      TryInvokeAssetMethod(asset, "RefreshProgram");
-      TryInvokeAssetMethod(asset, "UpdateProgram");
-
-      Debug.Log("VizVid Bili Danmaku: Created U# Program Asset at " + path);
-      return asset;
-    }
-
-    private static void TryInvokeAssetMethod(UnityEngine.Object asset, string methodName)
-    {
-      if (asset == null) return;
-      try
-      {
-        System.Reflection.MethodInfo method = asset.GetType().GetMethod(methodName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
-        if (method != null && method.GetParameters().Length == 0) method.Invoke(asset, null);
-      }
-      catch (System.Exception exception)
-      {
-        Debug.LogWarning("VizVid Bili Danmaku: " + methodName + " failed: " + exception.Message);
-      }
-    }
-
-    private static UnityEngine.Object FindExistingProgramAsset(MonoScript script)
-    {
-      string[] guids = AssetDatabase.FindAssets("t:UdonSharpProgramAsset");
-      for (int i = 0; i < guids.Length; i++)
-      {
-        string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-        UnityEngine.Object asset = AssetDatabase.LoadMainAssetAtPath(path);
-        if (asset == null) continue;
-
-        SerializedObject serialized = new SerializedObject(asset);
-        SerializedProperty sourceScript = serialized.FindProperty("sourceCsScript");
-        if (sourceScript != null && sourceScript.objectReferenceValue == script)
-        {
-          return asset;
-        }
-      }
-
-      return null;
-    }
-
-    private static MonoScript FindRuntimeScript(string fileName)
-    {
-      string[] guids = AssetDatabase.FindAssets(System.IO.Path.GetFileNameWithoutExtension(fileName) + " t:MonoScript");
-      for (int i = 0; i < guids.Length; i++)
-      {
-        string path = AssetDatabase.GUIDToAssetPath(guids[i]);
-        if (!path.EndsWith(fileName)) continue;
-
-        MonoScript script = AssetDatabase.LoadAssetAtPath<MonoScript>(path);
-        if (script != null) return script;
-      }
-
-      return null;
     }
 
     private static System.Type FindType(string fullName)
@@ -1284,5 +1050,6 @@ namespace VizVidBiliDanmakuV3.Editor
       return null;
     }
   }
+
 }
 

@@ -16,7 +16,7 @@ namespace IwaBiliDanmakuV3
     [SerializeField] private bool _enableUrlPrefixOnInput = true;
     [SerializeField] private TextMeshProUGUI _urlPrefixToggleButtonLabel;
     [Tooltip("Prefix inserted into an empty iwaSync3 URL field. Change this when moving to another domain.")]
-    [SerializeField] private VRCUrl _urlPrefix = VRCUrl.Empty;
+    [SerializeField] private VRCUrl _urlPrefix;
     [Tooltip("When enabled, empty URL fields are refilled periodically. Leave this off if players should be able to delete the prefix manually.")]
     [SerializeField] private bool _keepPrefixWhenEmpty = false;
     [SerializeField, Range(0.5f, 10f)] private float _refreshSeconds = 3f;

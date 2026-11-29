@@ -18,6 +18,13 @@ The menu prepares TMP Essentials and UdonSharp program assets and wires supporte
 
 Build the ZIP from this checkout with `python tools/package-unity.py <output-directory>`. Other adapters, Quest builds and earlier versions are available in [GitHub Releases](https://github.com/sodakitten/PaulKoiPlayer-vrc-bilibili-danmaku/releases).
 
+### iwaSync3 and VizVid desktop
+
+Install the matching player and extract its danmaku ZIP into the Unity project root. Select the player in the scene, choose `Tools > PaulKoiPlayer > Install Danmaku`, then select `iwaSync3` or `VizVid`. For upgrades, replace the source files in place and keep the project's `.meta` files. World builds include the Blueprint ID in prefilled playback URLs for backend v1.3 statistics.
+
+- **iwaSync3 3.8.0** · [Player](https://hoshinolabs.booth.pm/items/2666275) · [Danmaku ZIP](https://github.com/sodakitten/PaulKoiPlayer-vrc-bilibili-danmaku/releases/download/desktop-adapters-20261129/PaulKoiPlayer-iwaSync3.zip)
+- **VizVid 1.7.5** · [Player](https://github.com/JLChnToZ/VVMW/releases/tag/1.7.5) · [Danmaku ZIP](https://github.com/sodakitten/PaulKoiPlayer-vrc-bilibili-danmaku/releases/download/desktop-adapters-20261129/PaulKoiPlayer-VizVid.zip)
+
 ## Service and world ID
 
 The default service is [danmaku.paulkoishi.com](https://danmaku.paulkoishi.com/). To self-host, see [Docker setup](server/README.Docker.md). During a world build, the plugin reads the scene's VRChat Blueprint ID and adds it to the player URL prefix and YamaPlayer desktop VCRID URLs. Requests without a world ID still play normally. Old or manually entered full playback URLs retain the parameters they already carry.
@@ -141,6 +148,7 @@ Check the first Unity Console error. Confirm the player version and resolve any 
 - `Runtime/` and `Editor/`: the YamaPlayer PC / desktop Unity/UdonSharp danmaku component.
 - `IwaBiliDanmakuV3/`: dedicated iwaSync3 adapter line.
 - `VizVidBiliDanmakuV3/`: dedicated VizVid adapter line.
+- `Adapters/Editor/`: Shared setup and build logic for iwaSync3 and VizVid.
 - `YamaBiliDanmakuTabletV3/`: dedicated YamaPlayer Android / Quest pickup tablet adapter line.
 - [`server/`](server/README_EN.md): the Dockerized media resolver and danmaku proxy.
 - [`docs/DEVELOPMENT_NOTES.md`](docs/DEVELOPMENT_NOTES.md): development history, failed approaches, and fixes (Chinese).
