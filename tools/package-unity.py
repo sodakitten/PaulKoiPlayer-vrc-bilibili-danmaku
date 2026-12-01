@@ -1,4 +1,4 @@
-"""Build a desktop adapter source ZIP for installation into Assets."""
+"""Build an adapter source ZIP for installation into Assets."""
 
 import argparse
 from pathlib import Path
@@ -11,6 +11,7 @@ ADAPTERS = {
     "YamaPlayer": ("YamaBiliDanmakuV3", ROOT),
     "iwaSync3": ("IwaBiliDanmakuV3", ROOT / "IwaBiliDanmakuV3"),
     "VizVid": ("VizVidBiliDanmakuV3", ROOT / "VizVidBiliDanmakuV3"),
+    "YamaPlayer-Tablet": ("YamaBiliDanmakuTabletV3", ROOT / "YamaBiliDanmakuTabletV3"),
 }
 
 

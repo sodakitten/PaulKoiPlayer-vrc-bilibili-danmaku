@@ -4,12 +4,12 @@ using UdonSharpEditor;
 using UnityEditor;
 using UnityEditor.Events;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.Events;
 using UnityEngine.UI;
 using VRC.SDK3.Components;
 using VRC.Udon;
 using Yamadev.YamaStream;
+using PaulKoiPlayer.AdapterEditor;
 
 namespace YamaBiliDanmakuTabletV3.Editor
 {
@@ -732,51 +732,8 @@ namespace YamaBiliDanmakuTabletV3.Editor
 
       serialized.ApplyModifiedPropertiesWithoutUndo();
 
-      AddPrefixInputEventTriggers(topInput, helper, "ApplyPrefixToTopInput");
-      AddPrefixInputEventTriggers(bottomInput, helper, "ApplyPrefixToBottomInput");
-    }
-
-    private static void AddPrefixInputEventTriggers(VRCUrlInputField inputField, Component helper, string eventName)
-    {
-      if (inputField == null || helper == null) return;
-
-      UdonSharpBehaviour behaviour = helper as UdonSharpBehaviour;
-      if (behaviour == null)
-      {
-        Debug.LogWarning("Yama Bili Danmaku: URL prefix helper is not an UdonSharpBehaviour, cannot wire input click events.");
-        return;
-      }
-
-      EventTrigger trigger = inputField.GetComponent<EventTrigger>();
-      if (trigger == null) trigger = inputField.gameObject.AddComponent<EventTrigger>();
-      if (trigger.triggers == null) trigger.triggers = new System.Collections.Generic.List<EventTrigger.Entry>();
-
-      AddPrefixInputEventTrigger(trigger, EventTriggerType.Select, behaviour, eventName);
-      AddPrefixInputEventTrigger(trigger, EventTriggerType.PointerClick, behaviour, eventName);
-      EditorUtility.SetDirty(trigger);
-    }
-
-    private static void AddPrefixInputEventTrigger(EventTrigger trigger, EventTriggerType eventType, UdonSharpBehaviour behaviour, string eventName)
-    {
-      for (int i = 0; i < trigger.triggers.Count; i++)
-      {
-        EventTrigger.Entry existingEntry = trigger.triggers[i];
-        if (existingEntry == null || existingEntry.eventID != eventType) continue;
-
-        int persistentCount = existingEntry.callback.GetPersistentEventCount();
-        for (int p = 0; p < persistentCount; p++)
-        {
-          if (existingEntry.callback.GetPersistentTarget(p) == behaviour &&
-              existingEntry.callback.GetPersistentMethodName(p) == nameof(UdonSharpBehaviour.SendCustomEvent))
-          {
-            return;
-          }
-        }
-      }
-
-      EventTrigger.Entry entry = new EventTrigger.Entry { eventID = eventType };
-      UnityEventTools.AddStringPersistentListener(entry.callback, behaviour.SendCustomEvent, eventName);
-      trigger.triggers.Add(entry);
+      PaulKoiPrefixInputEvents.Wire(topInput, helper as UdonSharpBehaviour, "ApplyPrefixToTopInput");
+      PaulKoiPrefixInputEvents.Wire(bottomInput, helper as UdonSharpBehaviour, "ApplyPrefixToBottomInput");
     }
 
     private static void FindYamaPlayerUrlInputs(Controller controller, out VRCUrlInputField topInput, out VRCUrlInputField bottomInput)

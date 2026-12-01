@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using UdonSharp;
 using UdonSharpEditor;
+using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using VRC.Core;
+using VRC.SDK3.Components;
 using VRC.SDKBase;
 using VRC.Udon;
 
@@ -16,42 +18,77 @@ namespace PaulKoiPlayer.AdapterEditor
   {
     private const string WorldParameter = "__world";
     private const string UrlVariable = "_urlPrefix";
+    private const string TabletHelper = "YamaBiliDanmakuTabletV3.YamaBiliTabletUrlPrefixHelper3";
     public int callbackOrder => -90001;
 
     public void OnProcessScene(Scene scene, BuildReport report)
     {
       if (!scene.IsValid() || !scene.isLoaded) return;
       string worldId = GetWorldId(scene);
-      var urls = new List<(UdonSharpBehaviour Helper, UdonBehaviour Backing, string Prefix)>();
       foreach (GameObject root in scene.GetRootGameObjects())
       {
         foreach (UdonSharpBehaviour helper in root.GetComponentsInChildren<UdonSharpBehaviour>(true))
         {
           if (helper == null || !IsAdapterHelper(helper) || IsEditorOnly(helper.transform)) continue;
           UdonBehaviour backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(helper);
-          // On a scene build clone, the backing Udon table contains the saved URL even if its proxy differs.
-          VRCUrl url = backing != null && backing.publicVariables.TryGetVariableValue(UrlVariable, out VRCUrl savedUrl)
-            ? savedUrl
-            : helper.GetProgramVariable(UrlVariable) as VRCUrl;
-          urls.Add((helper, backing, url?.Get()));
+          using var serialized = new SerializedObject(helper);
+          bool tablet = helper.GetType().FullName == TabletHelper;
+          RestorePrefix(serialized, backing, worldId, !tablet);
+          if (tablet)
+          {
+            RepairInput(serialized, helper, backing, "_topUrlInputField", "ApplyPrefixToTopInput");
+            RepairInput(serialized, helper, backing, "_bottomUrlInputField", "ApplyPrefixToBottomInput");
+          }
+          else
+          {
+            RepairInput(serialized, helper, backing, "_addressUrlInputField", "ApplyPrefixToEmptyField");
+          }
         }
       }
+    }
 
-      foreach (var entry in urls)
+    private static void RestorePrefix(SerializedObject serialized, UdonBehaviour backing, string worldId, bool stampWorld)
+    {
+      SerializedProperty url = serialized.FindProperty(UrlVariable)?.FindPropertyRelative("url");
+      if (url == null) return;
+      string prefix = url.stringValue;
+      // Legacy scenes may have a value only in Udon's variable table. Restore it before UdonSharp copies the proxy.
+      if (string.IsNullOrEmpty(prefix) && backing != null &&
+          backing.publicVariables.TryGetVariableValue(UrlVariable, out VRCUrl saved) && saved != null)
+        prefix = saved.Get();
+      if (string.IsNullOrEmpty(prefix)) return;
+
+      string effectivePrefix = stampWorld ? WithWorldId(prefix, worldId) : prefix;
+      if (url.stringValue != effectivePrefix)
       {
-        string prefix = WithWorldId(entry.Prefix, worldId);
-        if (prefix == null) continue;
-        var url = new VRCUrl(prefix);
-        entry.Helper.SetProgramVariable(UrlVariable, url);
-        entry.Backing?.publicVariables.TrySetVariableValue(UrlVariable, url);
+        url.stringValue = effectivePrefix;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
       }
+      backing?.publicVariables.TrySetVariableValue(UrlVariable, new VRCUrl(effectivePrefix));
+    }
+
+    private static void RepairInput(SerializedObject serialized, UdonSharpBehaviour helper, UdonBehaviour backing,
+      string field, string eventName)
+    {
+      SerializedProperty property = serialized.FindProperty(field);
+      if (property == null) return;
+      var input = property.objectReferenceValue as VRCUrlInputField;
+      if (input == null && backing != null &&
+          backing.publicVariables.TryGetVariableValue(field, out VRCUrlInputField savedInput) && savedInput != null)
+      {
+        input = savedInput;
+        property.objectReferenceValue = input;
+        serialized.ApplyModifiedPropertiesWithoutUndo();
+      }
+      PaulKoiPrefixInputEvents.Wire(input, helper, eventName, repairOnly: true);
     }
 
     private static bool IsAdapterHelper(UdonSharpBehaviour helper)
     {
       string typeName = helper.GetType().FullName;
       return typeName == "IwaBiliDanmakuV3.IwaBiliUrlPrefixHelper3" ||
-             typeName == "VizVidBiliDanmakuV3.VizVidBiliUrlPrefixHelper3";
+             typeName == "VizVidBiliDanmakuV3.VizVidBiliUrlPrefixHelper3" ||
+             typeName == TabletHelper;
     }
 
     internal static string GetWorldId(Scene scene)
