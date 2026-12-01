@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using UdonSharp;
+using UdonSharpEditor;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using VRC.Core;
+using VRC.SDKBase;
+using VRC.Udon;
 
 namespace YamaBiliDanmakuV3.Editor
 {
@@ -26,6 +29,7 @@ namespace YamaBiliDanmakuV3.Editor
           if (helper != null && !IsEditorOnly(helper.transform))
           {
             StampUrl(helper, "_urlPrefix", worldId);
+            YamaBiliDanmakuRigBuilder3.RepairPrefixInputEventsForBuild(helper);
           }
         }
       }
@@ -63,12 +67,20 @@ namespace YamaBiliDanmakuV3.Editor
     {
       var serialized = new SerializedObject(behaviour);
       SerializedProperty url = serialized.FindProperty(field)?.FindPropertyRelative("url");
-      if (url == null || string.IsNullOrEmpty(url.stringValue)) return;
-      string before = url.stringValue;
-      string after = WithWorldId(before, "url", worldId);
-      if (after == before) return;
-      url.stringValue = after;
+      if (url == null) return;
+      UdonBehaviour backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(behaviour);
+      string prefix = url.stringValue;
+      // Older scenes can retain the saved prefix only in the backing variable table.
+      if (string.IsNullOrEmpty(prefix) && backing != null &&
+          backing.publicVariables.TryGetVariableValue(field, out VRCUrl saved) && saved != null)
+        prefix = saved.Get();
+      if (string.IsNullOrEmpty(prefix)) return;
+
+      string stamped = WithWorldId(prefix, "url", worldId);
+      if (url.stringValue == stamped) return;
+      url.stringValue = stamped;
       serialized.ApplyModifiedPropertiesWithoutUndo();
+      backing?.publicVariables.TrySetVariableValue(field, new VRCUrl(stamped));
     }
 
     internal static string WithWorldId(string prefix, string target, string worldId)

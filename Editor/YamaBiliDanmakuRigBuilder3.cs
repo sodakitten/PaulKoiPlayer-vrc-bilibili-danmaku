@@ -1656,25 +1656,32 @@ namespace YamaBiliDanmakuV3.Editor
       Undo.RecordObject(trigger, "Wire PaulKoiPlayer URL input");
       if (trigger.triggers == null) trigger.triggers = new System.Collections.Generic.List<EventTrigger.Entry>();
 
-      RemoveEventTriggerEntries(trigger, EventTriggerType.Select);
-      RemoveEventTriggerEntries(trigger, EventTriggerType.PointerClick);
-      RemoveEventTriggerEntries(trigger, EventTriggerType.PointerEnter);
-      RemoveEventTriggerEntries(trigger, EventTriggerType.Submit);
-      RemoveEventTriggerEntries(trigger, EventTriggerType.Deselect);
       AddPrefixInputEventTrigger(trigger, EventTriggerType.PointerEnter, behaviour, "PrimeQueueInput");
       AddPrefixInputEventTrigger(trigger, EventTriggerType.Select, behaviour, "PrepareQueueInput");
       AddInputEndEditCustomEvent(inputField, helper, "SubmitQueueInput");
+      PrefabUtility.RecordPrefabInstancePropertyModifications(trigger);
       EditorUtility.SetDirty(trigger);
     }
 
-    private static void RemoveEventTriggerEntries(EventTrigger trigger, EventTriggerType eventType)
+    internal static void RepairPrefixInputEventsForBuild(YamaBiliUrlPrefixHelper3 helper)
     {
-      if (trigger == null || trigger.triggers == null) return;
-      for (int i = trigger.triggers.Count - 1; i >= 0; i--)
+      var serialized = new SerializedObject(helper);
+      UdonBehaviour backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(helper);
+      VRCUrlInputField FindInput(string field)
       {
-        EventTrigger.Entry entry = trigger.triggers[i];
-        if (entry != null && entry.eventID == eventType) trigger.triggers.RemoveAt(i);
+        var input = serialized.FindProperty(field)?.objectReferenceValue as VRCUrlInputField;
+        if (input != null) return input;
+        return backing != null && backing.publicVariables.TryGetVariableValue(field, out VRCUrlInputField saved) ? saved : null;
       }
+
+      AddPrefixInputEventTriggers(FindInput("_topUrlInputField"), helper, "ApplyPrefixToTopInput", false);
+      AddPrefixInputEventTriggers(FindInput("_bottomUrlInputField"), helper, "ApplyPrefixToBottomInput", false);
+      VRCUrlInputField queue = FindInput("_queueUrlInputField");
+      if (queue == null) return;
+      EventTrigger trigger = queue.GetComponent<EventTrigger>();
+      if (trigger == null) return;
+      AddPrefixInputEventTrigger(trigger, EventTriggerType.PointerEnter, helper, "PrimeQueueInput");
+      AddPrefixInputEventTrigger(trigger, EventTriggerType.Select, helper, "PrepareQueueInput");
     }
 
     private static void AddInputEndEditCustomEvent(VRCUrlInputField inputField, Component receiver, string eventName)
@@ -1694,7 +1701,7 @@ namespace YamaBiliDanmakuV3.Editor
       EditorUtility.SetDirty(inputField);
     }
 
-    private static void AddPrefixInputEventTriggers(VRCUrlInputField inputField, Component helper, string eventName)
+    private static void AddPrefixInputEventTriggers(VRCUrlInputField inputField, Component helper, string eventName, bool recordUndo = true)
     {
       if (inputField == null || helper == null) return;
 
@@ -1706,38 +1713,63 @@ namespace YamaBiliDanmakuV3.Editor
       }
 
       EventTrigger trigger = inputField.GetComponent<EventTrigger>();
-      if (trigger == null) trigger = Undo.AddComponent<EventTrigger>(inputField.gameObject);
-      Undo.RecordObject(trigger, "Wire PaulKoiPlayer URL input");
+      if (trigger == null)
+      {
+        // Do not introduce an event interceptor on an unwired field during a build.
+        if (!recordUndo) return;
+        trigger = Undo.AddComponent<EventTrigger>(inputField.gameObject);
+      }
+      if (recordUndo) Undo.RecordObject(trigger, "Wire PaulKoiPlayer URL input");
       if (trigger.triggers == null) trigger.triggers = new System.Collections.Generic.List<EventTrigger.Entry>();
 
       AddPrefixInputEventTrigger(trigger, EventTriggerType.Select, behaviour, eventName);
+      AddPrefixInputEventTrigger(trigger, EventTriggerType.PointerEnter, behaviour, eventName);
       AddPrefixInputEventTrigger(trigger, EventTriggerType.PointerClick, behaviour, eventName);
       AddPrefixInputEventTrigger(trigger, EventTriggerType.Submit, behaviour, eventName);
       AddPrefixInputEventTrigger(trigger, EventTriggerType.Deselect, behaviour, eventName);
-      EditorUtility.SetDirty(trigger);
+      if (recordUndo)
+      {
+        PrefabUtility.RecordPrefabInstancePropertyModifications(trigger);
+        EditorUtility.SetDirty(trigger);
+      }
     }
 
     private static void AddPrefixInputEventTrigger(EventTrigger trigger, EventTriggerType eventType, UdonSharpBehaviour behaviour, string eventName)
     {
-      for (int i = 0; i < trigger.triggers.Count; i++)
+      UdonBehaviour backing = UdonSharpEditorUtility.GetBackingUdonBehaviour(behaviour);
+      if (backing == null)
       {
-        EventTrigger.Entry existingEntry = trigger.triggers[i];
-        if (existingEntry == null || existingEntry.eventID != eventType) continue;
-
-        int persistentCount = existingEntry.callback.GetPersistentEventCount();
-        for (int p = 0; p < persistentCount; p++)
-        {
-          if (existingEntry.callback.GetPersistentTarget(p) == behaviour &&
-              existingEntry.callback.GetPersistentMethodName(p) == nameof(UdonSharpBehaviour.SendCustomEvent))
-          {
-            return;
-          }
-        }
+        Debug.LogWarning("PaulKoiPlayer: cannot wire a persistent input event without the backing UdonBehaviour.", trigger);
+        return;
       }
 
+      var entries = trigger.triggers;
+      using var serialized = new SerializedObject(trigger);
+      SerializedProperty listeners = serialized.FindProperty("m_Delegates");
+      if (listeners == null || listeners.arraySize != entries.Count) return;
+      bool wired = false;
+      for (int i = entries.Count - 1; i >= 0; i--)
+      {
+        EventTrigger.Entry existing = entries[i];
+        if (existing == null || existing.eventID != eventType) continue;
+        SerializedProperty calls = listeners.GetArrayElementAtIndex(i).FindPropertyRelative("callback.m_PersistentCalls.m_Calls");
+        for (int p = existing.callback.GetPersistentEventCount() - 1; p >= 0; p--)
+        {
+          UnityEngine.Object target = existing.callback.GetPersistentTarget(p);
+          if ((target != behaviour && target != backing) || existing.callback.GetPersistentMethodName(p) != nameof(UdonBehaviour.SendCustomEvent)) continue;
+          SerializedProperty call = calls != null && p < calls.arraySize ? calls.GetArrayElementAtIndex(p) : null;
+          if (call?.FindPropertyRelative("m_Mode")?.intValue != (int)PersistentListenerMode.String ||
+              call.FindPropertyRelative("m_Arguments.m_StringArgument")?.stringValue != eventName) continue;
+          if (wired) UnityEventTools.RemovePersistentListener(existing.callback, p);
+          else if (target == behaviour) UnityEventTools.RegisterStringPersistentListener(existing.callback, p, backing.SendCustomEvent, eventName);
+          wired = true;
+        }
+      }
+      if (wired) return;
+
       EventTrigger.Entry entry = new EventTrigger.Entry { eventID = eventType };
-      UnityEventTools.AddStringPersistentListener(entry.callback, behaviour.SendCustomEvent, eventName);
-      trigger.triggers.Add(entry);
+      UnityEventTools.AddStringPersistentListener(entry.callback, backing.SendCustomEvent, eventName);
+      entries.Add(entry);
     }
 
     private static void WireModule(Component module, Controller controller, RectTransform laneRoot, TextMeshProUGUI status, TextMeshProUGUI displayAreaButtonLabel, TextMeshProUGUI danmakuToggleButtonLabel, Button displayAreaButton, Button danmakuToggleButton, TextMeshProUGUI[] rawPool)
